@@ -1,7 +1,10 @@
+"""VLSI-Inspired Hospital Ward Floorplanning using Simulated Annealing."""
 import math
 import random
 
+
 def compute_wirelength(layout, flow_matrix):
+    """Calculate total Manhattan distance weighted by staff/patient transfer frequency."""
     total_cost = 0.0
     for (u, v), weight in flow_matrix.items():
         if u in layout and v in layout:
@@ -9,10 +12,24 @@ def compute_wirelength(layout, flow_matrix):
             x2, y2, w2, h2 = layout[v]
             cx1, cy1 = x1 + w1 / 2.0, y1 + h1 / 2.0
             cx2, cy2 = x2 + w2 / 2.0, y2 + h2 / 2.0
-            total_cost += (abs(cx1 - cx2) + abs(cy1 - cy2)) * weight
+            manhattan = abs(cx1 - cx2) + abs(cy1 - cy2)
+            total_cost += manhattan * weight
     return round(total_cost, 2)
 
+
 def optimize_ward_floorplan(wards, flow_matrix, iterations=1200, seed=42):
+    """Optimize 2D rectangular placement of hospital wards to minimize transfer wirelength."""
+    if not wards:
+        return {
+            "initial_layout": {},
+            "optimized_layout": {},
+            "initial_wirelength": 0.0,
+            "optimized_wirelength": 0.0,
+            "reduction_pct": 0.0,
+            "placed_count": 0,
+            "total_wards": 0,
+        }
+
     rng = random.Random(seed)
     current = {}
     cols = 2
@@ -27,6 +44,9 @@ def optimize_ward_floorplan(wards, flow_matrix, iterations=1200, seed=42):
     current_cost = initial_cost
 
     ward_names = list(wards.keys())
+    max_x = max(24, cols * 12)
+    max_y = max(30, ((len(ward_names) + cols - 1) // cols) * 10 + 10)
+
     T = 100.0
     cooling = 0.995
 
@@ -41,7 +61,9 @@ def optimize_ward_floorplan(wards, flow_matrix, iterations=1200, seed=42):
         else:
             target = rng.choice(ward_names)
             x, y, w, h = candidate[target]
-            candidate[target] = (max(0, x + rng.choice([-2, 2])), max(0, y + rng.choice([-2, 2])), w, h)
+            nx = min(max(0, x + rng.choice([-2, 2])), max(0, max_x - w))
+            ny = min(max(0, y + rng.choice([-2, 2])), max(0, max_y - h))
+            candidate[target] = (nx, ny, w, h)
 
         new_cost = compute_wirelength(candidate, flow_matrix)
         delta = new_cost - current_cost
@@ -59,5 +81,7 @@ def optimize_ward_floorplan(wards, flow_matrix, iterations=1200, seed=42):
         "optimized_layout": best,
         "initial_wirelength": initial_cost,
         "optimized_wirelength": best_cost,
-        "reduction_pct": reduction
+        "reduction_pct": reduction,
+        "placed_count": len(best),
+        "total_wards": len(wards),
     }
