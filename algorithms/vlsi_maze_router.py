@@ -1,12 +1,26 @@
+"""VLSI Lee's Maze Routing Algorithm for Shortest Obstacle-Free Hospital Corridor Path."""
 from collections import deque
 
+
 def lee_maze_route(grid, start, end):
+    """
+    Find shortest rectilinear path on a 2D hospital floor grid using Lee's Wave Expansion.
+    grid: 2D list where 0 = corridor (free), 1 = room/wall (obstacle)
+    start: (row, col) tuple
+    end: (row, col) tuple
+    """
+    if not grid or not grid[0]:
+        return {"path": [], "explored": [], "explored_count": 0, "distance": -1}
+
     rows, cols = len(grid), len(grid[0])
     sr, sc = start
     er, ec = end
 
+    if not (0 <= sr < rows and 0 <= sc < cols and 0 <= er < rows and 0 <= ec < cols):
+        return {"path": [], "explored": [], "explored_count": 0, "distance": -1}
+
     if grid[sr][sc] == 1 or grid[er][ec] == 1:
-        return {"path": [], "explored": [], "distance": -1}
+        return {"path": [], "explored": [], "explored_count": 0, "distance": -1}
 
     dist = [[-1] * cols for _ in range(rows)]
     dist[sr][sc] = 0
@@ -28,8 +42,14 @@ def lee_maze_route(grid, start, end):
                 queue.append((nr, nc))
 
     if not found:
-        return {"path": [], "explored": explored, "distance": -1}
+        return {
+            "path": [],
+            "explored": explored,
+            "explored_count": len(explored),
+            "distance": -1,
+        }
 
+    # Backtrack shortest path along monotonically decreasing wave labels
     path = [(er, ec)]
     cr, cc = er, ec
     while (cr, cc) != (sr, sc):
@@ -40,4 +60,10 @@ def lee_maze_route(grid, start, end):
                 cr, cc = pr, pc
                 break
     path.reverse()
-    return {"path": path, "explored": explored, "distance": len(path) - 1}
+
+    return {
+        "path": path,
+        "explored": explored,
+        "explored_count": len(explored),
+        "distance": len(path) - 1,
+    }
