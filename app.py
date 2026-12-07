@@ -1,4 +1,5 @@
 from datetime import datetime
+import html
 import sys
 from pathlib import Path
 
@@ -10,14 +11,13 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 from auth import verify_login, ROLE_PAGES, get_all_users, add_staff_user, delete_staff_user
+import database.db as db_mod
 from database.db import (
     init_db, add_patient, get_patients, search_patient,
     add_doctor, delete_doctor, get_doctors, add_appointment, get_appointments,
     add_bed, get_beds, assign_bed, release_bed, add_emergency, get_emergencies,
     add_department, get_departments, add_bill, get_bills,
-    get_pharmacy_stock, add_medicine, restock_medicine, dispense_medicine, get_counts,
-    add_lab_report, update_lab_report, get_lab_reports,
-    add_doctor_review, get_doctor_reviews,
+    get_pharmacy_stock, restock_medicine, dispense_medicine, get_counts,
 )
 from algorithms.emergency_heap import priority_order
 from algorithms.merge_sort import merge_sort
@@ -26,6 +26,13 @@ from algorithms.vlsi_floorplanner import optimize_ward_floorplan
 from algorithms.vlsi_maze_router import lee_maze_route
 from algorithms.vlsi_partitioner import kernighan_lin_partition
 from algorithms.benchmark import run_complexity_benchmark
+
+add_medicine = getattr(db_mod, "add_medicine", None)
+add_lab_report = getattr(db_mod, "add_lab_report", None)
+update_lab_report = getattr(db_mod, "update_lab_report", None)
+get_lab_reports = getattr(db_mod, "get_lab_reports", lambda patient_id=None: [])
+add_doctor_review = getattr(db_mod, "add_doctor_review", None)
+get_doctor_reviews = getattr(db_mod, "get_doctor_reviews", lambda patient_id=None: [])
 
 CORE_DEPARTMENTS = [
     "Emergency",
@@ -433,9 +440,9 @@ if selected_nav == "📊 Dashboard":
         st.markdown(f"""
         <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:10px; padding-top:4px;">
             <span style="color:#16a34a; font-weight:700; font-size:0.85rem;">● Live</span>
-            <span style="color:#64748b; font-size:0.82rem;">Last Updated: {now_label}</span>
+            <span style="color:#64748b; font-size:0.82rem;">Last Updated: {html.escape(now_label)}</span>
             <span style="background:#ffffff; border:1px solid #cbd5e1; padding:5px 12px; border-radius:20px; font-size:0.85rem; font-weight:700; color:#0f172a;">
-                👤 {st.session_state.user['name']} ({st.session_state.user['role']})
+                👤 {html.escape(str(st.session_state.user['name']))} ({html.escape(str(st.session_state.user['role']))})
             </span>
         </div>
         """, unsafe_allow_html=True)
@@ -600,20 +607,29 @@ if selected_nav == "📊 Dashboard":
         act_items = []
         if recent_emerg:
             top_e = recent_emerg[-1]
-            act_items.append((f"🔴 Emergency case logged for Patient {top_e.get('patient_id', '')} ({top_e.get('severity', 'High')})", top_e.get("created_at", "Just now")))
+            pid_s = html.escape(str(top_e.get("patient_id", "")))
+            sev_s = html.escape(str(top_e.get("severity", "High")))
+            tm_s = html.escape(str(top_e.get("created_at", "Just now")))
+            act_items.append((f"🔴 Emergency case logged for Patient {pid_s} ({sev_s})", tm_s))
         occ_beds_list = [b for b in beds_all if b.get("status") == "Occupied"]
         if occ_beds_list:
             b0 = occ_beds_list[0]
-            act_items.append((f"🟢 Bed {b0.get('bed_id', '')} occupied by {b0.get('patient_id', '')}", "Active"))
+            bid_s = html.escape(str(b0.get("bed_id", "")))
+            bpid_s = html.escape(str(b0.get("patient_id", "")))
+            act_items.append((f"🟢 Bed {bid_s} occupied by {bpid_s}", "Active"))
         if recent_bills:
             b_last = recent_bills[0]
-            act_items.append((f"💳 Bill {b_last.get('bill_id', '')} generated ({int(b_last.get('amount', 0)):,} PKR)", b_last.get("created_time", "")))
+            bill_s = html.escape(str(b_last.get("bill_id", "")))
+            amt_s = f"{int(float(b_last.get('amount', 0))):,}"
+            btm_s = html.escape(str(b_last.get("created_time", "")))
+            act_items.append((f"💳 Bill {bill_s} generated ({amt_s} PKR)", btm_s))
         if not act_items:
-            act_items.append(("ℹ️ System initialized with live database records", now_label))
+            act_items.append(("ℹ️ System initialized with live database records", html.escape(now_label)))
 
+        shown_items = act_items[:3]
         html_rows = ""
-        for idx, (txt, tm) in enumerate(act_items[:3]):
-            border_css = "border-bottom:1px solid #f1f5f9; padding-bottom:6px;" if idx < len(act_items[:3]) - 1 else ""
+        for idx, (txt, tm) in enumerate(shown_items):
+            border_css = "border-bottom:1px solid #f1f5f9; padding-bottom:6px;" if idx < len(shown_items) - 1 else ""
             top_css = "margin-top:10px;" if idx == 0 else "margin-top:8px;"
             html_rows += f"""
             <div style="{top_css} display:flex; justify-content:space-between; gap:8px; {border_css}">
@@ -912,6 +928,10 @@ elif selected_nav == "🛏️ Beds":
 elif selected_nav == "🧪 Lab Reports":
     st.markdown('<div class="top-screen-banner">Lab Reports & Doctor Clinical Reviews</div>', unsafe_allow_html=True)
 
+    if not callable(add_lab_report) or not callable(add_doctor_review):
+        st.error("Lab report and doctor review database functions are missing in database/db.py.")
+        st.stop()
+
     patients = get_patients()
     doctors = get_doctors()
     pmap = {f"{p['patient_id']} — {p['name']}": p["patient_id"] for p in patients}
@@ -952,7 +972,7 @@ elif selected_nav == "🧪 Lab Reports":
         with l_col2:
             st.markdown('<div class="saas-card"><b>Update Lab Report Result</b>', unsafe_allow_html=True)
             lab_rows = get_lab_reports()
-            if lab_rows:
+            if lab_rows and callable(update_lab_report):
                 rep_map = {
                     f"#{r['report_id']} — {r['patient_id']} ({r['patient_name']}) | {r['test_name']} [{r['status']}]": r
                     for r in lab_rows
@@ -1076,10 +1096,10 @@ elif selected_nav == "🧪 Lab Reports":
                 for rv in p_revs:
                     st.markdown(f"""
                     <div style="border-bottom:1px solid #e2e8f0; padding:8px 0;">
-                        <b>{rv['doctor_name']}</b> ({rv['department']}) — <span style="color:#64748b; font-size:0.82rem;">{rv['created_at']}</span><br>
-                        <b>Condition:</b> {rv['condition_summary']}<br>
-                        <b>Review:</b> {rv['doctor_review']}<br>
-                        <b>Follow-up:</b> {rv.get('follow_up_note') or 'None'}
+                        <b>{html.escape(str(rv['doctor_name']))}</b> ({html.escape(str(rv['department']))}) — <span style="color:#64748b; font-size:0.82rem;">{html.escape(str(rv['created_at']))}</span><br>
+                        <b>Condition:</b> {html.escape(str(rv['condition_summary']))}<br>
+                        <b>Review:</b> {html.escape(str(rv['doctor_review']))}<br>
+                        <b>Follow-up:</b> {html.escape(str(rv.get('follow_up_note') or 'None'))}
                     </div>
                     """, unsafe_allow_html=True)
             else:
@@ -1155,14 +1175,14 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
                         <div style="font-size:0.78rem; color:#475569;">Official Cash / Billing Voucher</div>
                     </div>
                     <div style="font-size:0.88rem; color:#0f172a; line-height:1.6;">
-                        <div><b>Receipt No :</b> {s['bill_id']}</div>
-                        <div><b>Date / Time:</b> {s['date']} | {s['time']}</div>
-                        <div><b>Patient    :</b> {s['patient_id']} — {s['patient_name']}</div>
-                        <div><b>Service    :</b> {s['service']}</div>
+                        <div><b>Receipt No :</b> {html.escape(str(s['bill_id']))}</div>
+                        <div><b>Date / Time:</b> {html.escape(str(s['date']))} | {html.escape(str(s['time']))}</div>
+                        <div><b>Patient    :</b> {html.escape(str(s['patient_id']))} — {html.escape(str(s['patient_name']))}</div>
+                        <div><b>Service    :</b> {html.escape(str(s['service']))}</div>
                     </div>
                     <div style="border-top:1px dashed #94a3b8; margin-top:10px; padding-top:8px; display:flex; justify-content:space-between; font-size:1rem; font-weight:900; color:#16a34a;">
                         <span>TOTAL PAID:</span>
-                        <span>{s['amount']:,} PKR</span>
+                        <span>{int(s['amount']):,} PKR</span>
                     </div>
                 </div>
                 """, unsafe_allow_html=True)
@@ -1192,11 +1212,11 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
             for b in get_bills()[:5]:
                 st.markdown(f"""
                 <div style="display:flex; justify-content:space-between; padding:7px 4px; border-bottom:1px solid #f1f5f9; font-weight:600; color:#0f172a; font-size:0.9rem;">
-                    <span>{b['bill_id']}</span>
+                    <span>{html.escape(str(b['bill_id']))}</span>
                     <span>|</span>
                     <span>{int(b['amount']):,} PKR</span>
                     <span>|</span>
-                    <span style="color:#64748b;">{b['created_time']}</span>
+                    <span style="color:#64748b;">{html.escape(str(b['created_time']))}</span>
                 </div>
                 """, unsafe_allow_html=True)
             st.markdown('</div></div>', unsafe_allow_html=True)
@@ -1229,7 +1249,7 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
                 with a_col1:
                     st.markdown(f"""
                     <div style="background:#fee2e2; border:1px solid #fecaca; color:#b91c1c; padding:11px 14px; border-radius:10px; font-weight:700; font-size:0.9rem;">
-                        ⚠️ Alert: {alert_med} stock is low!
+                        ⚠️ Alert: {html.escape(str(alert_med))} stock is low!
                     </div>
                     """, unsafe_allow_html=True)
                 with a_col2:
@@ -1241,19 +1261,22 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
 
     with tab_pharm:
         st.markdown('<div class="saas-card"><b>Add New Medicine to Pharmacy Stock</b>', unsafe_allow_html=True)
-        with st.form("add_med_form", border=False):
-            m1, m2, m3 = st.columns([1.8, 1.0, 1.0])
-            new_med = m1.text_input("Medicine Name", placeholder="e.g. Azithromycin 500mg")
-            init_stk = m2.number_input("Initial Stock", min_value=1, max_value=10000, value=50, step=5)
-            reorder_lvl = m3.number_input("Reorder Level", min_value=1, max_value=5000, value=25, step=5)
+        if callable(add_medicine):
+            with st.form("add_med_form", border=False):
+                m1, m2, m3 = st.columns([1.8, 1.0, 1.0])
+                new_med = m1.text_input("Medicine Name", placeholder="e.g. Azithromycin 500mg")
+                init_stk = m2.number_input("Initial Stock", min_value=1, max_value=10000, value=50, step=5)
+                reorder_lvl = m3.number_input("Reorder Level", min_value=1, max_value=5000, value=25, step=5)
 
-            if st.form_submit_button("✚ Add Medicine", type="primary", use_container_width=True):
-                try:
-                    add_medicine(new_med, int(init_stk), int(reorder_lvl))
-                    st.success(f"'{new_med.strip()}' added to pharmacy stock.")
-                    st.rerun()
-                except Exception as ex:
-                    st.error(str(ex))
+                if st.form_submit_button("✚ Add Medicine", type="primary", use_container_width=True):
+                    try:
+                        add_medicine(new_med, int(init_stk), int(reorder_lvl))
+                        st.success(f"'{new_med.strip()}' added to pharmacy stock.")
+                        st.rerun()
+                    except Exception as ex:
+                        st.error(str(ex))
+        else:
+            st.info("add_medicine function not available in database/db.py.")
         st.markdown('</div>', unsafe_allow_html=True)
         st.dataframe(pd.DataFrame(get_pharmacy_stock()), use_container_width=True, hide_index=True)
 
