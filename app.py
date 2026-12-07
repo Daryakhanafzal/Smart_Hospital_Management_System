@@ -265,8 +265,10 @@ if st.session_state.user is None:
                     user = verify_login(st.session_state.login_role, username, password)
                     if user:
                         st.session_state.user = user
+                        st.session_state["active_page"] = ROLE_PAGES.get(user["role"], ROLE_PAGES["Admin"])[0]
                         st.query_params["auth_user"] = user["username"]
                         st.query_params["auth_role"] = user["role"]
+                        st.query_params["page"] = st.session_state["active_page"]
                         st.rerun()
                     else:
                         st.error("Invalid username or password.")
@@ -280,8 +282,10 @@ if st.session_state.user is None:
                         "role": "Admin",
                         "allowed_pages": ROLE_PAGES["Admin"]
                     }
+                    st.session_state["active_page"] = ROLE_PAGES["Admin"][0]
                     st.query_params["auth_user"] = "admin"
                     st.query_params["auth_role"] = "Admin"
+                    st.query_params["page"] = ROLE_PAGES["Admin"][0]
                     st.rerun()
 
                 st.markdown("""
@@ -292,7 +296,7 @@ if st.session_state.user is None:
     st.stop()
 
 # =========================================================
-# SIDEBAR & MOBILE QUICK NAVIGATION
+# SIDEBAR & MOBILE QUICK NAVIGATION (CALLBACK-SYNCED)
 # =========================================================
 st.sidebar.markdown("""
 <div style="display:flex; align-items:center; gap:10px; padding: 6px 4px 14px 4px; border-bottom: 1px solid #1e3a5f;">
@@ -305,21 +309,55 @@ st.sidebar.markdown("""
 """, unsafe_allow_html=True)
 
 nav_items = st.session_state.user.get("allowed_pages", ROLE_PAGES["Admin"])
-saved_page = st.query_params.get("page", nav_items[0])
-default_idx = nav_items.index(saved_page) if saved_page in nav_items else 0
 
-selected_nav = st.sidebar.radio("Navigation", nav_items, index=default_idx, label_visibility="collapsed")
+if "active_page" not in st.session_state:
+    qp_page = st.query_params.get("page", nav_items[0])
+    st.session_state["active_page"] = qp_page if qp_page in nav_items else nav_items[0]
 
-# Mobile-friendly top quick page switcher
-mobile_nav = st.selectbox("📱 Quick Menu", nav_items, index=default_idx, key="mobile_nav_select")
-if mobile_nav != selected_nav:
-    selected_nav = mobile_nav
+if st.session_state["active_page"] not in nav_items:
+    st.session_state["active_page"] = nav_items[0]
 
-st.query_params["page"] = selected_nav
+
+def _sync_from_sidebar():
+    chosen = st.session_state.get("sidebar_nav_radio")
+    if chosen in nav_items:
+        st.session_state["active_page"] = chosen
+        st.session_state["mobile_nav_select"] = chosen
+        st.query_params["page"] = chosen
+
+
+def _sync_from_mobile():
+    chosen = st.session_state.get("mobile_nav_select")
+    if chosen in nav_items:
+        st.session_state["active_page"] = chosen
+        st.session_state["sidebar_nav_radio"] = chosen
+        st.query_params["page"] = chosen
+
+
+st.session_state["sidebar_nav_radio"] = st.session_state["active_page"]
+st.session_state["mobile_nav_select"] = st.session_state["active_page"]
+
+st.sidebar.radio(
+    "Navigation",
+    nav_items,
+    key="sidebar_nav_radio",
+    on_change=_sync_from_sidebar,
+    label_visibility="collapsed",
+)
+
+st.selectbox(
+    "📱 Quick Menu",
+    nav_items,
+    key="mobile_nav_select",
+    on_change=_sync_from_mobile,
+)
+
+selected_nav = st.session_state["active_page"]
 
 st.sidebar.divider()
 if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.user = None
+    st.session_state.pop("active_page", None)
     st.query_params.clear()
     st.rerun()
 
