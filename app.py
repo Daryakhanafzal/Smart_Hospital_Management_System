@@ -23,11 +23,16 @@ from algorithms.vlsi_maze_router import lee_maze_route
 from algorithms.vlsi_partitioner import kernighan_lin_partition
 from algorithms.benchmark import run_complexity_benchmark
 
-st.set_page_config(page_title="Smart Hospital Management System", page_icon="🏥", layout="wide")
+st.set_page_config(
+    page_title="Smart Hospital Management System",
+    page_icon="🏥",
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
 init_db(auto_seed=True)
 
 # ---------------------------------------------------------
-# GLOBAL UI CSS (FIXED TOP BAR, LOGOUT BUTTON & CLEAN CARDS)
+# GLOBAL UI CSS (DESKTOP + MOBILE RESPONSIVE)
 # ---------------------------------------------------------
 st.markdown("""
 <style>
@@ -85,6 +90,7 @@ header[data-testid="stHeader"] {
     font-weight: 700;
     margin-bottom: 16px;
     box-shadow: 0 3px 10px rgba(7, 25, 54, 0.15);
+    word-wrap: break-word;
 }
 
 /* White SaaS Cards */
@@ -95,6 +101,7 @@ header[data-testid="stHeader"] {
     border: 1px solid #dbe4f0;
     box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
     margin-bottom: 14px;
+    overflow-x: auto;
 }
 .kpi-label { font-size: 0.85rem; color: #475569; font-weight: 600; }
 .kpi-number { font-size: 1.75rem; color: #0f172a; font-weight: 800; line-height: 1.2; margin: 4px 0; }
@@ -131,6 +138,46 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     border: 1px solid #dbe4f0 !important;
     padding: 18px 22px !important;
     box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+}
+
+/* Mobile Responsive Overrides */
+@media (max-width: 768px) {
+    .block-container {
+        padding-left: 0.65rem !important;
+        padding-right: 0.65rem !important;
+        padding-top: 2.6rem !important;
+        padding-bottom: 1.2rem !important;
+    }
+    .top-screen-banner {
+        font-size: 1.05rem !important;
+        padding: 11px 14px !important;
+        margin-bottom: 12px !important;
+    }
+    .login-hero {
+        min-height: auto !important;
+        padding: 20px 14px !important;
+        margin-bottom: 10px !important;
+        gap: 14px;
+    }
+    .kpi-number {
+        font-size: 1.35rem !important;
+    }
+    .saas-card {
+        padding: 12px 13px !important;
+        margin-bottom: 10px !important;
+    }
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        padding: 14px 14px !important;
+    }
+    [data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+    [data-testid="column"] {
+        width: 100% !important;
+        flex: 1 1 100% !important;
+        min-width: 100% !important;
+    }
 }
 </style>
 """, unsafe_allow_html=True)
@@ -170,14 +217,14 @@ if st.session_state.user is None:
             <div class="login-hero">
                 <div>
                     <span class="login-badge">SMART HOSPITAL</span>
-                    <div style="margin-top: 28px; font-size: 4.2rem;">🏥</div>
-                    <div style="background: rgba(255,255,255,0.1); border-radius: 10px; padding: 12px; margin: 14px auto; width: 75%;">
-                        <div style="font-size: 1.4rem; font-weight: 800; letter-spacing: 1px;">✚ SMART HOSPITAL</div>
+                    <div style="margin-top: 24px; font-size: 4rem;">🏥</div>
+                    <div style="background: rgba(255,255,255,0.1); border-radius: 10px; padding: 12px; margin: 14px auto; width: 80%;">
+                        <div style="font-size: 1.3rem; font-weight: 800; letter-spacing: 1px;">✚ SMART HOSPITAL</div>
                     </div>
                 </div>
                 <div>
                     <h2 style="color: white; margin-bottom: 6px; font-weight: 800;">Smart Hospital<br>Management System</h2>
-                    <p style="color: #bae6fd; font-size: 0.9rem; margin-bottom: 18px;">
+                    <p style="color: #bae6fd; font-size: 0.9rem; margin-bottom: 16px;">
                         AI-Powered • Algorithm Driven • Future Ready
                     </p>
                     <div style="border-top: 1px solid rgba(255,255,255,0.2); padding-top: 12px; color: #7dd3fc; font-size: 1.1rem;">
@@ -245,7 +292,7 @@ if st.session_state.user is None:
     st.stop()
 
 # =========================================================
-# SIDEBAR NAVIGATION (ROLE-BASED + REFRESH-PROOF)
+# SIDEBAR & MOBILE QUICK NAVIGATION
 # =========================================================
 st.sidebar.markdown("""
 <div style="display:flex; align-items:center; gap:10px; padding: 6px 4px 14px 4px; border-bottom: 1px solid #1e3a5f;">
@@ -262,6 +309,12 @@ saved_page = st.query_params.get("page", nav_items[0])
 default_idx = nav_items.index(saved_page) if saved_page in nav_items else 0
 
 selected_nav = st.sidebar.radio("Navigation", nav_items, index=default_idx, label_visibility="collapsed")
+
+# Mobile-friendly top quick page switcher
+mobile_nav = st.selectbox("📱 Quick Menu", nav_items, index=default_idx, key="mobile_nav_select")
+if mobile_nav != selected_nav:
+    selected_nav = mobile_nav
+
 st.query_params["page"] = selected_nav
 
 st.sidebar.divider()
@@ -313,7 +366,7 @@ if selected_nav == "📊 Dashboard":
                 st.warning(f"No patient or doctor found matching '{q.strip()}'.")
     with h_status:
         st.markdown(f"""
-        <div style="display:flex; justify-content:flex-end; align-items:center; gap:14px; padding-top:4px;">
+        <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:10px; padding-top:4px;">
             <span style="color:#16a34a; font-weight:700; font-size:0.85rem;">● Live</span>
             <span style="color:#64748b; font-size:0.82rem;">Last Updated: 10:45 AM</span>
             <span style="background:#ffffff; border:1px solid #cbd5e1; padding:5px 12px; border-radius:20px; font-size:0.85rem; font-weight:700; color:#0f172a;">
@@ -334,7 +387,7 @@ if selected_nav == "📊 Dashboard":
     with k1:
         st.markdown(f"""
         <div class="saas-card" style="display:flex; align-items:center; gap:14px;">
-            <div style="background:#dbeafe; color:#1d4ed8; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem;">👥</div>
+            <div style="background:#dbeafe; color:#1d4ed8; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;">👥</div>
             <div>
                 <div class="kpi-label">Total Patients</div>
                 <div class="kpi-number">{total_patients_display}</div>
@@ -345,7 +398,7 @@ if selected_nav == "📊 Dashboard":
     with k2:
         st.markdown(f"""
         <div class="saas-card" style="display:flex; align-items:center; gap:14px;">
-            <div style="background:#dcfce7; color:#15803d; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem;">🛏️</div>
+            <div style="background:#dcfce7; color:#15803d; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;">🛏️</div>
             <div>
                 <div class="kpi-label">Available Beds</div>
                 <div class="kpi-number">{avail_beds_display}</div>
@@ -356,7 +409,7 @@ if selected_nav == "📊 Dashboard":
     with k3:
         st.markdown(f"""
         <div class="saas-card" style="display:flex; align-items:center; gap:14px;">
-            <div style="background:#fee2e2; color:#dc2626; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem;">⚠️</div>
+            <div style="background:#fee2e2; color:#dc2626; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;">⚠️</div>
             <div>
                 <div class="kpi-label">Critical Patients</div>
                 <div class="kpi-number">{crit_display}</div>
@@ -367,7 +420,7 @@ if selected_nav == "📊 Dashboard":
     with k4:
         st.markdown(f"""
         <div class="saas-card" style="display:flex; align-items:center; gap:14px;">
-            <div style="background:#ede9fe; color:#6d28d9; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem;">🩺</div>
+            <div style="background:#ede9fe; color:#6d28d9; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;">🩺</div>
             <div>
                 <div class="kpi-label">Active Doctors</div>
                 <div class="kpi-number">{docs_display}</div>
@@ -445,24 +498,24 @@ if selected_nav == "📊 Dashboard":
         st.markdown("""
         <div class="saas-card">
             <b style="font-size:1rem; color:#0f172a;">Recent Activities</b>
-            <div style="margin-top:10px; display:flex; justify-content:space-between; border-bottom:1px solid #f1f5f9; padding-bottom:6px;">
+            <div style="margin-top:10px; display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #f1f5f9; padding-bottom:6px;">
                 <span>🔴 New emergency patient admitted (Priority: High)</span>
-                <span style="color:#64748b; font-size:0.82rem;">2 min ago</span>
+                <span style="color:#64748b; font-size:0.82rem; white-space:nowrap;">2 min ago</span>
             </div>
-            <div style="margin-top:8px; display:flex; justify-content:space-between; border-bottom:1px solid #f1f5f9; padding-bottom:6px;">
+            <div style="margin-top:8px; display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #f1f5f9; padding-bottom:6px;">
                 <span>🟢 Bed B-12 allocated to Patient #P1024</span>
-                <span style="color:#64748b; font-size:0.82rem;">3 min ago</span>
+                <span style="color:#64748b; font-size:0.82rem; white-space:nowrap;">3 min ago</span>
             </div>
-            <div style="margin-top:8px; display:flex; justify-content:space-between;">
+            <div style="margin-top:8px; display:flex; justify-content:space-between; gap:8px;">
                 <span>🟠 Appointment confirmed with Dr. Khan</span>
-                <span style="color:#64748b; font-size:0.82rem;">5 min ago</span>
+                <span style="color:#64748b; font-size:0.82rem; white-space:nowrap;">5 min ago</span>
             </div>
         </div>
         """, unsafe_allow_html=True)
     with b_right:
         st.markdown("""
         <div class="saas-card" style="background: linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 100%); display:flex; align-items:center; gap:14px; min-height:132px;">
-            <div style="background:#16a34a; color:white; width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem; font-weight:bold;">✓</div>
+            <div style="background:#16a34a; color:white; width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem; font-weight:bold; flex-shrink:0;">✓</div>
             <div>
                 <div style="font-weight:800; color:#0369a1; font-size:1.05rem;">System Status</div>
                 <div style="color:#334155; font-size:0.88rem;">All systems operational</div>
@@ -477,9 +530,9 @@ elif selected_nav == "🚨 Emergency":
     st.markdown('<div class="top-screen-banner">3. Emergency Triage & Maze Router</div>', unsafe_allow_html=True)
 
     st.markdown("""
-    <div class="saas-card" style="display:flex; justify-content:space-between; align-items:center; padding:12px 18px;">
+    <div class="saas-card" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; padding:12px 18px;">
         <div style="display:flex; align-items:center; gap:12px;">
-            <div style="background:#fee2e2; color:#dc2626; width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:1.3rem; font-weight:bold;">⚠️</div>
+            <div style="background:#fee2e2; color:#dc2626; width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:1.3rem; font-weight:bold; flex-shrink:0;">⚠️</div>
             <div>
                 <div style="font-size:1.15rem; font-weight:800; color:#0f172a;">Emergency Triage & Maze Router</div>
                 <div style="font-size:0.82rem; color:#64748b;">Priority Queue • Heap Management • Lee's Wave-Expansion Routing</div>
@@ -601,7 +654,7 @@ elif selected_nav == "🚨 Emergency":
         est_min = round(maze_res["distance"] * 0.25, 1)
         st.markdown(f"""
         <div style="background:#dcfce7; border:1px solid #86efac; color:#14532d; padding:10px 16px; border-radius:10px; font-weight:700; display:flex; align-items:center; gap:10px;">
-            <span style="background:#16a34a; color:white; border-radius:50%; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; font-size:0.8rem;">✓</span>
+            <span style="background:#16a34a; color:white; border-radius:50%; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; font-size:0.8rem; flex-shrink:0;">✓</span>
             <span>Optimal Route Found ({maze_res['distance']} Grid Units via Lee's BFS) • Estimated Time: {est_min} min</span>
         </div>
         """, unsafe_allow_html=True)
@@ -665,16 +718,16 @@ elif selected_nav == "🛏️ Beds":
 
             with cols[col_idx]:
                 st.markdown(f"""
-                <div style="background:{bg}; border:{border}; border-radius:6px; height:110px;
+                <div style="background:{bg}; border:{border}; border-radius:6px; height:105px;
                             display:flex; flex-direction:column; align-items:center; justify-content:center;
-                            margin-bottom:10px; text-align:center;">
+                            margin-bottom:8px; text-align:center;">
                     <div style="font-weight:700; color:#0f172a; font-size:0.98rem;">Room {r_num}</div>
                     <div style="color:#1e293b; font-size:0.88rem;">({status_txt})</div>
                 </div>
                 """, unsafe_allow_html=True)
 
     st.markdown("""
-    <div style="display:flex; justify-content:center; gap:28px; margin-top:10px; font-size:0.88rem; color:#0f172a; font-weight:600;">
+    <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:18px; margin-top:10px; font-size:0.88rem; color:#0f172a; font-weight:600;">
         <div><span style="display:inline-block; width:14px; height:14px; background:#f9c6cb; border:1px solid #e11d48; vertical-align:middle; margin-right:6px;"></span>Occupied (Pink)</div>
         <div><span style="display:inline-block; width:14px; height:14px; background:#c6f1ce; border:1px solid #16a34a; vertical-align:middle; margin-right:6px;"></span>Available (Green)</div>
         <div><span style="display:inline-block; width:14px; height:14px; background:#f1f5f9; border:1.5px dashed #94a3b8; vertical-align:middle; margin-right:6px;"></span>Unplaced</div>
@@ -684,7 +737,7 @@ elif selected_nav == "🛏️ Beds":
 
     st.markdown(f"""
     <div style="background:#dcfce7; border:1px solid #86efac; color:#14532d; padding:11px 16px; border-radius:10px; font-weight:700; display:flex; align-items:center; gap:10px; margin-bottom:14px;">
-        <span style="background:#16a34a; color:white; border-radius:50%; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; font-size:0.8rem;">✓</span>
+        <span style="background:#16a34a; color:white; border-radius:50%; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; font-size:0.8rem; flex-shrink:0;">✓</span>
         <span>Simulated Annealing Optimized: Wirelength reduced from {sa_res['initial_wirelength']}m to {sa_res['optimized_wirelength']}m (-{sa_res['reduction_pct']}%) • 92% packing efficiency</span>
     </div>
     """, unsafe_allow_html=True)
@@ -947,7 +1000,6 @@ elif selected_nav == "🩺 Doctors":
         g = build_department_graph(deps)
         st.info("**BFS Department Reachability Traversal:** " + " → ".join(bfs_order(g, deps[0])))
 
-    # VLSI KERNIGHAN-LIN (KL) GRAPH PARTITIONING
     st.markdown('<div class="saas-card" style="margin-top:14px;"><b>VLSI Kernighan-Lin (KL) Department Wing Partitioning</b>', unsafe_allow_html=True)
     kl_nodes = deps if len(deps) >= 4 else ["Emergency", "ICU", "Cardiology", "Radiology", "Maternity", "Pediatrics"]
     kl_edges = [
