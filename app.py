@@ -1,3 +1,4 @@
+from datetime import datetime
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
@@ -13,7 +14,9 @@ from database.db import (
     add_doctor, delete_doctor, get_doctors, add_appointment, get_appointments,
     add_bed, get_beds, assign_bed, release_bed, add_emergency, get_emergencies,
     add_department, get_departments, add_bill, get_bills,
-    get_pharmacy_stock, restock_medicine, dispense_medicine, get_counts
+    get_pharmacy_stock, add_medicine, restock_medicine, dispense_medicine, get_counts,
+    add_lab_report, update_lab_report, get_lab_reports,
+    add_doctor_review, get_doctor_reviews
 )
 from algorithms.emergency_heap import priority_order
 from algorithms.merge_sort import merge_sort
@@ -22,6 +25,15 @@ from algorithms.vlsi_floorplanner import optimize_ward_floorplan
 from algorithms.vlsi_maze_router import lee_maze_route
 from algorithms.vlsi_partitioner import kernighan_lin_partition
 from algorithms.benchmark import run_complexity_benchmark
+
+CORE_DEPARTMENTS = [
+    "Emergency",
+    "ICU",
+    "Cardiology",
+    "Radiology",
+    "General Medicine",
+    "Pharmacy & OPD",
+]
 
 st.set_page_config(
     page_title="Smart Hospital Management System",
@@ -202,6 +214,22 @@ if st.session_state.user is None and "auth_user" in st.query_params:
         "allowed_pages": ROLE_PAGES.get(saved_r, ROLE_PAGES["Admin"])
     }
 
+
+def _department_options():
+    db_depts = [d["name"] for d in get_departments() if d.get("name")]
+    merged = []
+    for name in db_depts + CORE_DEPARTMENTS:
+        if name not in merged:
+            merged.append(name)
+    return merged
+
+
+def _is_radiology_report(row):
+    text = f"{row.get('test_name', '')} {row.get('condition_note', '')} {row.get('result_value', '')}".lower()
+    keywords = ("radiology", "x-ray", "xray", "ct", "mri", "ultrasound", "scan", "imaging")
+    return any(k in text for k in keywords)
+
+
 # =========================================================
 # SCREEN 1: LOGIN & ROLE-BASED CONTROL CENTER
 # =========================================================
@@ -255,11 +283,8 @@ if st.session_state.user is None:
                     st.session_state.login_role = "Receptionist"
                     st.rerun()
 
-                default_u = {"Admin": "admin", "Doctor": "doctor", "Receptionist": "receptionist"}[st.session_state.login_role]
-                default_p = {"Admin": "admin123", "Doctor": "doc123", "Receptionist": "rec123"}[st.session_state.login_role]
-
-                username = st.text_input("Username", value=default_u, placeholder="Username")
-                password = st.text_input("Password", value=default_p, type="password", placeholder="Password")
+                username = st.text_input("Username", value="", placeholder=f"Enter {st.session_state.login_role.lower()} username")
+                password = st.text_input("Password", value="", type="password", placeholder="Enter password")
 
                 if st.button("Login", type="primary", use_container_width=True):
                     user = verify_login(st.session_state.login_role, username, password)
@@ -367,6 +392,7 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
 if selected_nav == "📊 Dashboard":
     st.markdown('<div class="top-screen-banner">2. Executive Dashboard</div>', unsafe_allow_html=True)
 
+    now_label = datetime.now().strftime("%I:%M %p")
     h_search, h_status = st.columns([2.2, 1.3])
     with h_search:
         q = st.text_input(
@@ -406,7 +432,7 @@ if selected_nav == "📊 Dashboard":
         st.markdown(f"""
         <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:10px; padding-top:4px;">
             <span style="color:#16a34a; font-weight:700; font-size:0.85rem;">● Live</span>
-            <span style="color:#64748b; font-size:0.82rem;">Last Updated: 10:45 AM</span>
+            <span style="color:#64748b; font-size:0.82rem;">Last Updated: {now_label}</span>
             <span style="background:#ffffff; border:1px solid #cbd5e1; padding:5px 12px; border-radius:20px; font-size:0.85rem; font-weight:700; color:#0f172a;">
                 👤 {st.session_state.user['name']} ({st.session_state.user['role']})
             </span>
@@ -416,10 +442,17 @@ if selected_nav == "📊 Dashboard":
     st.markdown("<h3 style='margin: 4px 0 0 0; color:#0f172a;'>Executive Dashboard</h3><p style='color:#64748b; font-size:0.88rem; margin-bottom:12px;'>Real-Time Hospital Overview</p>", unsafe_allow_html=True)
 
     counts = get_counts()
-    total_patients_display = f"{1233 + counts['patients']:,}"
-    avail_beds_display = f"{135 + counts['available_beds']} / 200"
-    crit_display = f"{13 + counts['critical_patients']}"
-    docs_display = f"{93 + counts['doctors']}"
+    beds_all = get_beds()
+    total_beds_real = counts.get("total_beds") if "total_beds" in counts else len(beds_all)
+    avail_beds_real = counts.get("available_beds", 0)
+    crit_real = counts.get("critical_patients", 0)
+    docs_real = counts.get("doctors", 0)
+    pats_real = counts.get("patients", 0)
+
+    total_patients_display = f"{pats_real:,}"
+    avail_beds_display = f"{avail_beds_real} / {max(total_beds_real, 1)}"
+    crit_display = f"{crit_real}"
+    docs_display = f"{docs_real}"
 
     k1, k2, k3, k4 = st.columns(4)
     with k1:
@@ -427,9 +460,9 @@ if selected_nav == "📊 Dashboard":
         <div class="saas-card" style="display:flex; align-items:center; gap:14px;">
             <div style="background:#dbeafe; color:#1d4ed8; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;">👥</div>
             <div>
-                <div class="kpi-label">Total Patients</div>
+                <div class="kpi-label">Registered Patients</div>
                 <div class="kpi-number">{total_patients_display}</div>
-                <div class="kpi-delta-up">↑ 12%</div>
+                <div class="kpi-delta-up">Live DB</div>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -440,7 +473,7 @@ if selected_nav == "📊 Dashboard":
             <div>
                 <div class="kpi-label">Available Beds</div>
                 <div class="kpi-number">{avail_beds_display}</div>
-                <div class="kpi-delta-up">↑ 5%</div>
+                <div class="kpi-delta-up">Ward Capacity</div>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -449,9 +482,9 @@ if selected_nav == "📊 Dashboard":
         <div class="saas-card" style="display:flex; align-items:center; gap:14px;">
             <div style="background:#fee2e2; color:#dc2626; width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;">⚠️</div>
             <div>
-                <div class="kpi-label">Critical Patients</div>
+                <div class="kpi-label">Critical Cases</div>
                 <div class="kpi-number">{crit_display}</div>
-                <div class="kpi-delta-down">↓ 2%</div>
+                <div class="kpi-delta-down">Triage Queue</div>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -462,7 +495,7 @@ if selected_nav == "📊 Dashboard":
             <div>
                 <div class="kpi-label">Active Doctors</div>
                 <div class="kpi-number">{docs_display}</div>
-                <div class="kpi-delta-up">↑ 1%</div>
+                <div class="kpi-delta-up">On Roster</div>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -471,11 +504,26 @@ if selected_nav == "📊 Dashboard":
 
     with m_left:
         st.markdown('<div class="saas-card"><b>Hospital Ward Overview</b>', unsafe_allow_html=True)
-        ward_df = pd.DataFrame({
-            "Ward": ["General", "General", "ICU", "ICU", "Emergency", "Emergency", "Maternity", "Maternity", "Pediatrics", "Pediatrics"],
-            "Status": ["Occupied", "Available"] * 5,
-            "Beds": [115, 115, 78, 78, 86, 102, 102, 118, 96, 96]
-        })
+        if beds_all:
+            ward_summary = {}
+            for b in beds_all:
+                w = b.get("ward", "General Medicine")
+                ward_summary.setdefault(w, {"Occupied": 0, "Available": 0})
+                if b.get("status") == "Occupied":
+                    ward_summary[w]["Occupied"] += 1
+                else:
+                    ward_summary[w]["Available"] += 1
+            rows_w = []
+            for w, st_counts in ward_summary.items():
+                rows_w.append({"Ward": w, "Status": "Occupied", "Beds": st_counts["Occupied"]})
+                rows_w.append({"Ward": w, "Status": "Available", "Beds": st_counts["Available"]})
+            ward_df = pd.DataFrame(rows_w)
+        else:
+            ward_df = pd.DataFrame({
+                "Ward": ["General Medicine", "General Medicine", "ICU", "ICU", "Emergency", "Emergency", "Cardiology", "Cardiology"],
+                "Status": ["Occupied", "Available"] * 4,
+                "Beds": [0, 0] * 4
+            })
         fig_bar = px.bar(
             ward_df, x="Ward", y="Beds", color="Status", barmode="group",
             color_discrete_map={"Occupied": "#1d63dc", "Available": "#2bb673"}
@@ -489,30 +537,41 @@ if selected_nav == "📊 Dashboard":
         st.markdown('</div>', unsafe_allow_html=True)
 
     with m_mid:
-        st.markdown('<div class="saas-card"><b>Live Heap Records</b>', unsafe_allow_html=True)
-        fig_heap = go.Figure()
+        st.markdown('<div class="saas-card"><b>Live Heap Priorities</b>', unsafe_allow_html=True)
+        heap_live = priority_order(get_emergencies())
+        coords = [
+            (0.5, 0.85, "#ef4444"),
+            (0.28, 0.52, "#f87171"), (0.72, 0.52, "#f87171"),
+            (0.15, 0.18, "#fca5a5"), (0.40, 0.18, "#fca5a5"),
+            (0.60, 0.18, "#fca5a5"), (0.85, 0.18, "#fca5a5"),
+        ]
         edges = [
             ((0.5, 0.85), (0.28, 0.52)), ((0.5, 0.85), (0.72, 0.52)),
             ((0.28, 0.52), (0.15, 0.18)), ((0.28, 0.52), (0.40, 0.18)),
             ((0.72, 0.52), (0.60, 0.18)), ((0.72, 0.52), (0.85, 0.18)),
         ]
-        for (x0, y0), (x1, y1) in edges:
-            fig_heap.add_shape(type="line", x0=x0, y0=y0, x1=x1, y1=y1, line=dict(color="#64748b", width=2))
+        fig_heap = go.Figure()
+        active_n = min(len(heap_live), len(coords))
+        for idx, ((x0, y0), (x1, y1)) in enumerate(edges):
+            if idx < active_n - 1:
+                fig_heap.add_shape(type="line", x0=x0, y0=y0, x1=x1, y1=y1, line=dict(color="#64748b", width=2))
 
-        nodes = [
-            (0.5, 0.85, "95", "#ef4444"),
-            (0.28, 0.52, "80", "#f87171"), (0.72, 0.52, "70", "#f87171"),
-            (0.15, 0.18, "60", "#fca5a5"), (0.40, 0.18, "50", "#fca5a5"),
-            (0.60, 0.18, "40", "#fca5a5"), (0.85, 0.18, "30", "#fca5a5"),
-        ]
-        fig_heap.add_trace(go.Scatter(
-            x=[n[0] for n in nodes], y=[n[1] for n in nodes],
-            mode="markers+text",
-            marker=dict(size=32, color=[n[3] for n in nodes], line=dict(color="white", width=2)),
-            text=[n[2] for n in nodes],
-            textfont=dict(color="white", size=12, family="Arial Black"),
-            hoverinfo="skip"
-        ))
+        if active_n > 0:
+            shown_nodes = [
+                (coords[i][0], coords[i][1], str(heap_live[i].get("priority", "")), coords[i][2])
+                for i in range(active_n)
+            ]
+            fig_heap.add_trace(go.Scatter(
+                x=[n[0] for n in shown_nodes], y=[n[1] for n in shown_nodes],
+                mode="markers+text",
+                marker=dict(size=32, color=[n[3] for n in shown_nodes], line=dict(color="white", width=2)),
+                text=[n[2] for n in shown_nodes],
+                textfont=dict(color="white", size=12, family="Arial Black"),
+                hoverinfo="skip"
+            ))
+        else:
+            fig_heap.add_annotation(text="No emergency records in heap", x=0.5, y=0.5, showarrow=False, font_color="#64748b")
+
         fig_heap.update_xaxes(range=[0.02, 0.98], visible=False)
         fig_heap.update_yaxes(range=[0.02, 1.0], visible=False)
         fig_heap.update_layout(height=245, margin=dict(l=5, r=5, t=10, b=5), paper_bgcolor="white", plot_bgcolor="white", showlegend=False)
@@ -521,33 +580,51 @@ if selected_nav == "📊 Dashboard":
 
     with m_right:
         st.markdown('<div class="saas-card"><b>Bed Utilization</b>', unsafe_allow_html=True)
+        occ_cnt = max(total_beds_real - avail_beds_real, 0)
+        util_pct = int(round((occ_cnt / total_beds_real) * 100)) if total_beds_real > 0 else 0
         fig_donut = go.Figure(data=[go.Pie(
-            values=[78, 22], hole=0.72,
+            values=[util_pct, max(100 - util_pct, 0)], hole=0.72,
             marker_colors=["#2bb673", "#e2e8f0"],
             textinfo="none", hoverinfo="skip"
         )])
-        fig_donut.add_annotation(text="<b>78%</b>", x=0.5, y=0.5, font_size=24, showarrow=False, font_color="#0f172a")
+        fig_donut.add_annotation(text=f"<b>{util_pct}%</b>", x=0.5, y=0.5, font_size=24, showarrow=False, font_color="#0f172a")
         fig_donut.update_layout(height=210, margin=dict(l=10, r=10, t=10, b=5), showlegend=False, paper_bgcolor="white")
         st.plotly_chart(fig_donut, use_container_width=True)
         st.markdown("<div style='text-align:center; color:#475569; font-size:0.85rem; font-weight:600;'>Target: 75-85%</div></div>", unsafe_allow_html=True)
 
     b_left, b_right = st.columns([2.2, 1.3])
     with b_left:
-        st.markdown("""
+        recent_emerg = get_emergencies()
+        recent_bills = get_bills()
+        act_items = []
+        if recent_emerg:
+            top_e = recent_emerg[-1]
+            act_items.append((f"🔴 Emergency case logged for Patient {top_e.get('patient_id', '')} ({top_e.get('severity', 'High')})", top_e.get("created_at", "Just now")))
+        occ_beds_list = [b for b in beds_all if b.get("status") == "Occupied"]
+        if occ_beds_list:
+            b0 = occ_beds_list[0]
+            act_items.append((f"🟢 Bed {b0.get('bed_id', '')} occupied by {b0.get('patient_id', '')}", "Active"))
+        if recent_bills:
+            b_last = recent_bills[0]
+            act_items.append((f"💳 Bill {b_last.get('bill_id', '')} generated ({int(b_last.get('amount', 0)):,} PKR)", b_last.get("created_time", "")))
+        if not act_items:
+            act_items.append(("ℹ️ System initialized with live database records", now_label))
+
+        html_rows = ""
+        for idx, (txt, tm) in enumerate(act_items[:3]):
+            border_css = "border-bottom:1px solid #f1f5f9; padding-bottom:6px;" if idx < len(act_items[:3]) - 1 else ""
+            top_css = "margin-top:10px;" if idx == 0 else "margin-top:8px;"
+            html_rows += f"""
+            <div style="{top_css} display:flex; justify-content:space-between; gap:8px; {border_css}">
+                <span>{txt}</span>
+                <span style="color:#64748b; font-size:0.82rem; white-space:nowrap;">{tm}</span>
+            </div>
+            """
+
+        st.markdown(f"""
         <div class="saas-card">
             <b style="font-size:1rem; color:#0f172a;">Recent Activities</b>
-            <div style="margin-top:10px; display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #f1f5f9; padding-bottom:6px;">
-                <span>🔴 New emergency patient admitted (Priority: High)</span>
-                <span style="color:#64748b; font-size:0.82rem; white-space:nowrap;">2 min ago</span>
-            </div>
-            <div style="margin-top:8px; display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #f1f5f9; padding-bottom:6px;">
-                <span>🟢 Bed B-12 allocated to Patient #P1024</span>
-                <span style="color:#64748b; font-size:0.82rem; white-space:nowrap;">3 min ago</span>
-            </div>
-            <div style="margin-top:8px; display:flex; justify-content:space-between; gap:8px;">
-                <span>🟠 Appointment confirmed with Dr. Khan</span>
-                <span style="color:#64748b; font-size:0.82rem; white-space:nowrap;">5 min ago</span>
-            </div>
+            {html_rows}
         </div>
         """, unsafe_allow_html=True)
     with b_right:
@@ -587,17 +664,20 @@ elif selected_nav == "🚨 Emergency":
     with left_col:
         st.markdown('<div class="saas-card"><b>New Patient Triage</b>', unsafe_allow_html=True)
         with st.form("triage_form", border=False):
-            pid_in = st.text_input("Patient ID", value="P1047")
+            pid_in = st.text_input("Patient ID", placeholder="e.g. P1047")
+            pname_in = st.text_input("Patient Name (Optional)", placeholder="Full Name")
             symptom_in = st.selectbox("Symptom", ["Chest Pain", "High Fever", "Shortness of Breath", "Dizziness", "Minor Injury"])
             severity_in = st.selectbox("Severity", ["Critical", "High", "Medium", "Low"])
             sev_score_map = {"Critical": 95, "High": 80, "Medium": 60, "Low": 40}
 
             submitted = st.form_submit_button("✚ Add to Queue", type="primary", use_container_width=True)
             if submitted and pid_in.strip():
-                existing = search_patient(pid_in.strip())
+                clean_pid = pid_in.strip()
+                existing = search_patient(clean_pid)
                 if not existing:
-                    add_patient(pid_in.strip(), f"Emergency Patient {pid_in.strip()}", 40, "Male", "0300-0000000", symptom_in)
-                add_emergency(pid_in.strip(), sev_score_map[severity_in], symptom_in, severity_in, symptom_in)
+                    disp_name = pname_in.strip() if pname_in.strip() else f"Patient {clean_pid}"
+                    add_patient(clean_pid, disp_name, 35, "Other", "N/A", symptom_in)
+                add_emergency(clean_pid, sev_score_map[severity_in], symptom_in, severity_in, symptom_in)
                 st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
@@ -709,11 +789,11 @@ elif selected_nav == "🛏️ Beds":
     st.markdown('<div class="saas-card">', unsafe_allow_html=True)
     st.markdown("<h3 style='margin:0; color:#0f172a;'>Ward Floorplanner</h3><p style='color:#64748b; font-size:0.88rem; margin-bottom:14px;'>Optimize Room Allocation using VLSI Simulated Annealing & Live Bed Telemetry</p>", unsafe_allow_html=True)
 
-    f1, f2, f3, f4 = st.columns([1.1, 1.0, 1.5, 1.1])
+    f1, f2, f3, f4 = st.columns([1.2, 1.0, 1.4, 1.1])
     with f1:
-        ward_type = st.selectbox("Ward Type:", ["General", "ICU", "Emergency", "Cardiology"])
+        ward_type = st.selectbox("Ward Type:", ["All Wards", "Emergency", "ICU", "Cardiology", "General Medicine"])
     with f2:
-        room_count = st.selectbox("Rooms:", [10, 8, 6])
+        room_count = st.selectbox("Matrix Rooms:", [10, 8, 6])
     with f4:
         st.write("")
         if st.button("Optimize Layout", type="primary", use_container_width=True):
@@ -721,36 +801,39 @@ elif selected_nav == "🛏️ Beds":
             st.rerun()
 
     wards_cfg = {
-        "ER": (10, 8), "ICU": (10, 8), "Radiology": (9, 7),
-        "Cardiology": (9, 7), "OT-1": (10, 8), "Pharmacy": (8, 6)
+        "Emergency": (10, 8), "ICU": (10, 8), "Radiology": (9, 7),
+        "Cardiology": (9, 7), "General Medicine": (10, 8), "Pharmacy & OPD": (8, 6)
     }
     flows_cfg = {
-        ("ER", "ICU"): 9.5, ("ER", "Radiology"): 8.0,
-        ("ER", "OT-1"): 9.0, ("ICU", "OT-1"): 8.5,
-        ("Cardiology", "ICU"): 7.0, ("Pharmacy", "ER"): 6.0
+        ("Emergency", "ICU"): 9.5, ("Emergency", "Radiology"): 8.0,
+        ("Emergency", "General Medicine"): 7.5, ("ICU", "Radiology"): 7.0,
+        ("Cardiology", "ICU"): 7.0, ("Pharmacy & OPD", "Emergency"): 6.0
     }
     sa_res = optimize_ward_floorplan(wards_cfg, flows_cfg, iterations=1200, seed=st.session_state.sa_seed)
 
     st.markdown("<div style='font-weight:800; color:#0f172a; margin: 10px 0 8px 0;'>Ward Floorplanner - 2D Visual Matrix Layout</div>", unsafe_allow_html=True)
 
     beds_db = get_beds()
-    occupied_set = {
-        int(b["bed_id"].replace("Room ", ""))
-        for b in beds_db
-        if b["status"] == "Occupied" and b["bed_id"].startswith("Room ")
-    }
-    unplaced_set = {10} if 10 not in occupied_set else set()
+    filtered_beds = beds_db if ward_type == "All Wards" else [b for b in beds_db if b.get("ward") == ward_type]
 
-    for row_idx in range(2):
+    occupied_nums = set()
+    for b in filtered_beds:
+        bid = str(b.get("bed_id", ""))
+        if b.get("status") == "Occupied" and bid.startswith("Room "):
+            try:
+                occupied_nums.add(int(bid.replace("Room ", "").strip()))
+            except ValueError:
+                pass
+
+    rows_needed = (room_count + 4) // 5
+    for row_idx in range(rows_needed):
         cols = st.columns(5)
         for col_idx in range(5):
             r_num = row_idx * 5 + col_idx + 1
             if r_num > room_count:
                 continue
-            if r_num in occupied_set:
+            if r_num in occupied_nums:
                 bg, border, status_txt = "#f9c6cb", "1.5px solid #e11d48", "Occupied"
-            elif r_num in unplaced_set:
-                bg, border, status_txt = "#f1f5f9", "2px dashed #94a3b8", "Unplaced"
             else:
                 bg, border, status_txt = "#c6f1ce", "1.5px solid #16a34a", "Available"
 
@@ -766,9 +849,8 @@ elif selected_nav == "🛏️ Beds":
 
     st.markdown("""
     <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:18px; margin-top:10px; font-size:0.88rem; color:#0f172a; font-weight:600;">
-        <div><span style="display:inline-block; width:14px; height:14px; background:#f9c6cb; border:1px solid #e11d48; vertical-align:middle; margin-right:6px;"></span>Occupied (Pink)</div>
-        <div><span style="display:inline-block; width:14px; height:14px; background:#c6f1ce; border:1px solid #16a34a; vertical-align:middle; margin-right:6px;"></span>Available (Green)</div>
-        <div><span style="display:inline-block; width:14px; height:14px; background:#f1f5f9; border:1.5px dashed #94a3b8; vertical-align:middle; margin-right:6px;"></span>Unplaced</div>
+        <div><span style="display:inline-block; width:14px; height:14px; background:#f9c6cb; border:1px solid #e11d48; vertical-align:middle; margin-right:6px;"></span>Occupied</div>
+        <div><span style="display:inline-block; width:14px; height:14px; background:#c6f1ce; border:1px solid #16a34a; vertical-align:middle; margin-right:6px;"></span>Available</div>
     </div>
     </div>
     """, unsafe_allow_html=True)
@@ -776,7 +858,7 @@ elif selected_nav == "🛏️ Beds":
     st.markdown(f"""
     <div style="background:#dcfce7; border:1px solid #86efac; color:#14532d; padding:11px 16px; border-radius:10px; font-weight:700; display:flex; align-items:center; gap:10px; margin-bottom:14px;">
         <span style="background:#16a34a; color:white; border-radius:50%; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; font-size:0.8rem; flex-shrink:0;">✓</span>
-        <span>Simulated Annealing Optimized: Wirelength reduced from {sa_res['initial_wirelength']}m to {sa_res['optimized_wirelength']}m (-{sa_res['reduction_pct']}%) • 92% packing efficiency</span>
+        <span>Simulated Annealing Optimized: Wirelength reduced from {sa_res['initial_wirelength']}m to {sa_res['optimized_wirelength']}m (-{sa_res['reduction_pct']}%)</span>
     </div>
     """, unsafe_allow_html=True)
 
@@ -784,34 +866,224 @@ elif selected_nav == "🛏️ Beds":
     b_col1, b_col2 = st.columns(2)
 
     with b_col1:
-        st.markdown('<div class="saas-card"><b>Admit Patient to Available Room</b>', unsafe_allow_html=True)
-        avail_rooms = [b["bed_id"] for b in beds_db if b["status"] == "Available"]
+        st.markdown('<div class="saas-card"><b>Admit Patient to Available Bed / Room</b>', unsafe_allow_html=True)
+        avail_rooms = [b["bed_id"] for b in filtered_beds if b["status"] == "Available"] or [b["bed_id"] for b in beds_db if b["status"] == "Available"]
         if avail_rooms and patients_db:
             with st.form("live_assign_bed", border=False):
-                sel_room = st.selectbox("Available Room", avail_rooms)
+                sel_room = st.selectbox("Available Bed / Room", avail_rooms)
                 sel_pat = st.selectbox("Patient", [f"{p['patient_id']} — {p['name']}" for p in patients_db])
-                if st.form_submit_button("Assign Room", type="primary", use_container_width=True):
-                    assign_bed(sel_room, sel_pat.split(" — ")[0])
-                    st.rerun()
+                if st.form_submit_button("Assign Bed / Room", type="primary", use_container_width=True):
+                    try:
+                        assign_bed(sel_room, sel_pat.split(" — ")[0])
+                        st.rerun()
+                    except Exception as ex:
+                        st.error(str(ex))
         else:
-            st.info("No available rooms.")
+            st.info("No available beds/rooms right now.")
         st.markdown('</div>', unsafe_allow_html=True)
 
     with b_col2:
-        st.markdown('<div class="saas-card"><b>Discharge / Release Occupied Room</b>', unsafe_allow_html=True)
+        st.markdown('<div class="saas-card"><b>Discharge / Release Occupied Bed / Room</b>', unsafe_allow_html=True)
         occ_rooms = [b for b in beds_db if b["status"] == "Occupied"]
         if occ_rooms:
             with st.form("live_release_bed", border=False):
                 rel_choice = st.selectbox(
-                    "Occupied Room",
+                    "Occupied Bed / Room",
                     [f"{b['bed_id']} ({b['patient_id']} — {b.get('patient_name', '')})" for b in occ_rooms]
                 )
-                if st.form_submit_button("Release Room", use_container_width=True):
+                if st.form_submit_button("Release Bed / Room", use_container_width=True):
                     release_bed(rel_choice.split(" (")[0])
                     st.rerun()
         else:
-            st.info("All rooms are available.")
+            st.info("All beds/rooms are currently available.")
         st.markdown('</div>', unsafe_allow_html=True)
+
+    if beds_db:
+        st.markdown('<div class="saas-card"><b>Live Bed & Ward Register</b>', unsafe_allow_html=True)
+        st.dataframe(pd.DataFrame(beds_db), use_container_width=True, hide_index=True)
+        st.markdown('</div>', unsafe_allow_html=True)
+
+# =========================================================
+# LAB REPORTS & DOCTOR CLINICAL REVIEWS
+# =========================================================
+elif selected_nav == "🧪 Lab Reports":
+    st.markdown('<div class="top-screen-banner">Lab Reports & Doctor Clinical Reviews</div>', unsafe_allow_html=True)
+
+    patients = get_patients()
+    doctors = get_doctors()
+    pmap = {f"{p['patient_id']} — {p['name']}": p["patient_id"] for p in patients}
+    dmap = {f"{d['doctor_id']} — {d['name']} ({d.get('department', 'General Medicine')})": d["doctor_id"] for d in doctors}
+
+    tab_lab, tab_rev, tab_summary = st.tabs(["🧪 Lab Tests & Reports", "🩺 Doctor / General Medicine Review", "📋 Patient Case Summary"])
+
+    with tab_lab:
+        l_col1, l_col2 = st.columns([1.15, 1.25])
+        with l_col1:
+            st.markdown('<div class="saas-card"><b>Order / Log Lab Test</b>', unsafe_allow_html=True)
+            if pmap:
+                with st.form("add_lab_form", border=False):
+                    sel_p = st.selectbox("Patient", list(pmap.keys()))
+                    sel_d = st.selectbox("Referring Doctor (Optional)", ["None"] + list(dmap.keys()))
+                    test_name = st.selectbox(
+                        "Lab Test",
+                        ["CBC (Complete Blood Count)", "ECG & Cardiac Enzymes", "Chest X-Ray", "Blood Glucose / HbA1c", "Liver / Kidney Panel", "Other Lab Test"]
+                    )
+                    custom_test = st.text_input("Custom Test Name (if Other)", placeholder="e.g. CT Scan / Ultrasound / CRP")
+                    cond_note = st.text_input("Patient Condition / Reason", placeholder="e.g. Fever for 3 days, chest discomfort")
+                    res_val = st.text_input("Lab Findings / Result", value="Pending")
+                    res_status = st.selectbox("Report Status", ["Pending", "Completed"])
+
+                    if st.form_submit_button("Save Lab Record", type="primary", use_container_width=True):
+                        try:
+                            final_test = custom_test.strip() if test_name == "Other Lab Test" and custom_test.strip() else test_name
+                            ref_doc = dmap[sel_d] if sel_d != "None" else None
+                            add_lab_report(pmap[sel_p], final_test, ref_doc, cond_note, res_val, res_status)
+                            st.success("Lab record saved.")
+                            st.rerun()
+                        except Exception as ex:
+                            st.error(str(ex))
+            else:
+                st.info("Register a patient first.")
+            st.markdown('</div>', unsafe_allow_html=True)
+
+        with l_col2:
+            st.markdown('<div class="saas-card"><b>Update Lab Report Result</b>', unsafe_allow_html=True)
+            lab_rows = get_lab_reports()
+            if lab_rows:
+                rep_map = {
+                    f"#{r['report_id']} — {r['patient_id']} ({r['patient_name']}) | {r['test_name']} [{r['status']}]": r
+                    for r in lab_rows
+                }
+                with st.form("upd_lab_form", border=False):
+                    sel_rep_key = st.selectbox("Select Lab Report", list(rep_map.keys()))
+                    chosen_rep = rep_map[sel_rep_key]
+                    new_res = st.text_area("Report Findings / Values", value=chosen_rep.get("result_value", ""), height=80)
+                    new_st = st.selectbox("Status", ["Completed", "Pending"], index=0 if chosen_rep.get("status") == "Completed" else 1)
+
+                    if st.form_submit_button("Update Report", type="primary", use_container_width=True):
+                        update_lab_report(chosen_rep["report_id"], new_res, new_st)
+                        st.success("Lab report updated.")
+                        st.rerun()
+            else:
+                st.info("No lab reports recorded yet.")
+            st.markdown('</div>', unsafe_allow_html=True)
+
+        st.markdown('<div class="saas-card"><b>Lab & Radiology Reports</b>', unsafe_allow_html=True)
+        if lab_rows:
+            f_col1, f_col2 = st.columns([1.2, 1.8])
+            only_rad = f_col1.checkbox("🩻 Show Radiology / Scans Only", value=False)
+            search_rep = f_col2.text_input("Filter by Patient ID, Name, or Test", placeholder="e.g. P1047 or Chest X-Ray")
+
+            shown_reports = lab_rows
+            if only_rad:
+                shown_reports = [r for r in shown_reports if _is_radiology_report(r)]
+            if search_rep and search_rep.strip():
+                sterm = search_rep.strip().lower()
+                shown_reports = [
+                    r for r in shown_reports
+                    if sterm in str(r.get("patient_id", "")).lower()
+                    or sterm in str(r.get("patient_name", "")).lower()
+                    or sterm in str(r.get("test_name", "")).lower()
+                ]
+
+            if shown_reports:
+                st.dataframe(pd.DataFrame(shown_reports), use_container_width=True, hide_index=True)
+
+                dl_map = {
+                    f"Report #{r['report_id']} — {r['patient_id']} ({r['patient_name']}) | {r['test_name']}": r
+                    for r in shown_reports
+                }
+                sel_dl_key = st.selectbox("Select Report to Download Slip", list(dl_map.keys()), key="dl_lab_rep")
+                dl_r = dl_map[sel_dl_key]
+                rep_txt = (
+                    "========================================\n"
+                    "      SMART HOSPITAL LAB / SCAN REPORT  \n"
+                    "========================================\n"
+                    f"Report ID   : #{dl_r['report_id']}\n"
+                    f"Date / Time : {dl_r.get('created_at', '')}\n"
+                    f"Patient     : {dl_r['patient_id']} - {dl_r['patient_name']}\n"
+                    f"Doctor      : {dl_r.get('doctor_name') or 'N/A'}\n"
+                    f"Test / Scan : {dl_r['test_name']}\n"
+                    f"Condition   : {dl_r.get('condition_note') or 'N/A'}\n"
+                    f"Status      : {dl_r['status']}\n"
+                    "----------------------------------------\n"
+                    f"Findings / Result:\n{dl_r.get('result_value') or 'Pending'}\n"
+                    "========================================\n"
+                )
+                st.download_button(
+                    "📄 Download Selected Report (.txt)",
+                    data=rep_txt,
+                    file_name=f"Lab_Report_{dl_r['report_id']}_{dl_r['patient_id']}.txt",
+                    mime="text/plain",
+                    use_container_width=True
+                )
+            else:
+                st.info("No matching lab or radiology reports found.")
+        else:
+            st.info("No lab reports available.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with tab_rev:
+        st.markdown('<div class="saas-card"><b>Doctor / General Medicine Review of Patient</b>', unsafe_allow_html=True)
+        if pmap and dmap:
+            with st.form("doc_review_form", border=False):
+                c1, c2, c3 = st.columns(3)
+                rp = c1.selectbox("Patient", list(pmap.keys()), key="rev_p")
+                rd = c2.selectbox("Reviewing Doctor", list(dmap.keys()), key="rev_d")
+                rdept = c3.selectbox("Department", _department_options(), key="rev_dept")
+                cond_sum = st.text_input("Patient Condition / History", placeholder="e.g. Admitted with high fever & body ache; blood test ordered")
+                doc_rev = st.text_area("Doctor Review & Clinical Notes", placeholder="e.g. Lab reports reviewed; hydration advised, monitor vitals", height=85)
+                fup_note = st.text_input("General Medicine / Follow-up Note", placeholder="e.g. Follow up in General Medicine OPD after 48 hours")
+
+                if st.form_submit_button("Save Doctor Review", type="primary", use_container_width=True):
+                    try:
+                        add_doctor_review(pmap[rp], dmap[rd], cond_sum, doc_rev, rdept, fup_note)
+                        st.success("Doctor review saved.")
+                        st.rerun()
+                    except Exception as ex:
+                        st.error(str(ex))
+        else:
+            st.info("Ensure at least one patient and one doctor exist.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+        rev_rows = get_doctor_reviews()
+        st.markdown('<div class="saas-card"><b>Recorded Doctor Reviews</b>', unsafe_allow_html=True)
+        if rev_rows:
+            st.dataframe(pd.DataFrame(rev_rows), use_container_width=True, hide_index=True)
+        else:
+            st.info("No doctor reviews added yet.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with tab_summary:
+        if pmap:
+            sum_p_key = st.selectbox("Select Patient for Complete Lab & Review View", list(pmap.keys()), key="sum_p")
+            sum_pid = pmap[sum_p_key]
+            p_labs = get_lab_reports(sum_pid)
+            p_revs = get_doctor_reviews(sum_pid)
+
+            st.markdown('<div class="saas-card"><b>Patient Lab Reports</b>', unsafe_allow_html=True)
+            if p_labs:
+                st.dataframe(pd.DataFrame(p_labs), use_container_width=True, hide_index=True)
+            else:
+                st.info("No lab reports for this patient.")
+            st.markdown('</div>', unsafe_allow_html=True)
+
+            st.markdown('<div class="saas-card"><b>Doctor Reviews & Notes</b>', unsafe_allow_html=True)
+            if p_revs:
+                for rv in p_revs:
+                    st.markdown(f"""
+                    <div style="border-bottom:1px solid #e2e8f0; padding:8px 0;">
+                        <b>{rv['doctor_name']}</b> ({rv['department']}) — <span style="color:#64748b; font-size:0.82rem;">{rv['created_at']}</span><br>
+                        <b>Condition:</b> {rv['condition_summary']}<br>
+                        <b>Review:</b> {rv['doctor_review']}<br>
+                        <b>Follow-up:</b> {rv.get('follow_up_note') or 'None'}
+                    </div>
+                    """, unsafe_allow_html=True)
+            else:
+                st.info("No doctor reviews for this patient.")
+            st.markdown('</div>', unsafe_allow_html=True)
+        else:
+            st.info("No patients available.")
 
 # =========================================================
 # SCREEN 5: BILLING & PHARMACY STOCK (AUTO-DEDUCT + SLIP)
@@ -829,36 +1101,44 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
             st.markdown('<div class="saas-card"><b>New Billing Record</b>', unsafe_allow_html=True)
             patients = get_patients()
             pmap = {p["patient_id"]: p["name"] for p in patients}
-            p_ids = list(pmap.keys()) or ["P1028"]
+            p_ids = list(pmap.keys())
             med_names = ["None"] + [m["medicine"] for m in get_pharmacy_stock()]
 
             with st.form("billing_form", border=False):
-                sel_pid = st.selectbox("Patient ID", p_ids)
+                if p_ids:
+                    sel_pid = st.selectbox("Patient ID", p_ids)
+                else:
+                    sel_pid = st.text_input("Patient ID", placeholder="Enter Patient ID")
                 sel_srv = st.selectbox("Service", ["Consultation", "Lab Diagnostics", "Emergency Triage", "Ward Stay"])
                 cm1, cm2 = st.columns([1.7, 0.9])
                 sel_med = cm1.selectbox("Dispense Medicine (Optional)", med_names)
-                med_qty = cm2.number_input("Qty", min_value=1, max_value=50, value=2)
+                med_qty = cm2.number_input("Qty", min_value=1, max_value=50, value=1)
                 amt_val = st.number_input("Amount (PKR)", min_value=100, max_value=500000, value=2500, step=100)
 
                 if st.form_submit_button("Generate Bill", type="primary", use_container_width=True):
                     try:
-                        srv_label = sel_srv
-                        if sel_med != "None":
-                            dispense_medicine(sel_med, int(med_qty))
-                            srv_label = f"{sel_srv} + {sel_med} (x{int(med_qty)})"
-                        new_bid = f"#B2025-{105 + len(get_bills())}"
-                        now_time = "10:45 AM"
-                        add_bill(new_bid, sel_pid, srv_label, amt_val, now_time)
-                        st.session_state.latest_slip = {
-                            "bill_id": new_bid,
-                            "patient_id": sel_pid,
-                            "patient_name": pmap.get(sel_pid, "Patient"),
-                            "service": srv_label,
-                            "amount": int(amt_val),
-                            "time": now_time,
-                            "date": "2026-12-04"
-                        }
-                        st.rerun()
+                        if not str(sel_pid).strip():
+                            st.error("Patient ID is required.")
+                        else:
+                            srv_label = sel_srv
+                            if sel_med != "None":
+                                dispense_medicine(sel_med, int(med_qty))
+                                srv_label = f"{sel_srv} + {sel_med} (x{int(med_qty)})"
+                            now_dt = datetime.now()
+                            now_time = now_dt.strftime("%I:%M %p")
+                            now_date = now_dt.strftime("%Y-%m-%d")
+                            new_bid = f"#{now_dt.year}-{100 + len(get_bills()) + 1}"
+                            add_bill(new_bid, str(sel_pid).strip(), srv_label, amt_val, now_time)
+                            st.session_state.latest_slip = {
+                                "bill_id": new_bid,
+                                "patient_id": str(sel_pid).strip(),
+                                "patient_name": pmap.get(str(sel_pid).strip(), "Registered Patient"),
+                                "service": srv_label,
+                                "amount": int(amt_val),
+                                "time": now_time,
+                                "date": now_date
+                            }
+                            st.rerun()
                     except Exception as ex:
                         st.error(str(ex))
             st.markdown('</div>', unsafe_allow_html=True)
@@ -906,7 +1186,7 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
                 )
 
             st.markdown('<div class="saas-card"><b>Recent Transactions</b><div style="margin-top:8px;">', unsafe_allow_html=True)
-            for b in get_bills()[:4]:
+            for b in get_bills()[:5]:
                 st.markdown(f"""
                 <div style="display:flex; justify-content:space-between; padding:7px 4px; border-bottom:1px solid #f1f5f9; font-weight:600; color:#0f172a; font-size:0.9rem;">
                     <span>{b['bill_id']}</span>
@@ -940,20 +1220,38 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
                     c3.markdown("<span style='color:#16a34a; font-weight:700;'>✅ OK</span>", unsafe_allow_html=True)
             st.markdown('</div>', unsafe_allow_html=True)
 
-            alert_med = low_meds[0] if low_meds else "Amoxicillin"
-            a_col1, a_col2 = st.columns([2.2, 1])
-            with a_col1:
-                st.markdown(f"""
-                <div style="background:#fee2e2; border:1px solid #fecaca; color:#b91c1c; padding:11px 14px; border-radius:10px; font-weight:700; font-size:0.9rem;">
-                    ⚠️ Alert: {alert_med} stock is low!
-                </div>
-                """, unsafe_allow_html=True)
-            with a_col2:
-                if st.button("Order More", type="primary", use_container_width=True):
-                    restock_medicine(alert_med, 50)
-                    st.rerun()
+            if low_meds:
+                alert_med = low_meds[0]
+                a_col1, a_col2 = st.columns([2.2, 1])
+                with a_col1:
+                    st.markdown(f"""
+                    <div style="background:#fee2e2; border:1px solid #fecaca; color:#b91c1c; padding:11px 14px; border-radius:10px; font-weight:700; font-size:0.9rem;">
+                        ⚠️ Alert: {alert_med} stock is low!
+                    </div>
+                    """, unsafe_allow_html=True)
+                with a_col2:
+                    if st.button("Order More", type="primary", use_container_width=True):
+                        restock_medicine(alert_med, 50)
+                        st.rerun()
+            else:
+                st.success("All pharmacy stock items are above reorder level.")
 
     with tab_pharm:
+        st.markdown('<div class="saas-card"><b>Add New Medicine to Pharmacy Stock</b>', unsafe_allow_html=True)
+        with st.form("add_med_form", border=False):
+            m1, m2, m3 = st.columns([1.8, 1.0, 1.0])
+            new_med = m1.text_input("Medicine Name", placeholder="e.g. Azithromycin 500mg")
+            init_stk = m2.number_input("Initial Stock", min_value=1, max_value=10000, value=50, step=5)
+            reorder_lvl = m3.number_input("Reorder Level", min_value=1, max_value=5000, value=25, step=5)
+
+            if st.form_submit_button("✚ Add Medicine", type="primary", use_container_width=True):
+                try:
+                    add_medicine(new_med, int(init_stk), int(reorder_lvl))
+                    st.success(f"'{new_med.strip()}' added to pharmacy stock.")
+                    st.rerun()
+                except Exception as ex:
+                    st.error(str(ex))
+        st.markdown('</div>', unsafe_allow_html=True)
         st.dataframe(pd.DataFrame(get_pharmacy_stock()), use_container_width=True, hide_index=True)
 
     with tab_alerts:
@@ -998,7 +1296,7 @@ elif selected_nav == "🩺 Doctors":
             dname = c2.text_input("Doctor Name", placeholder="Dr. Ayesha")
             c3, c4 = st.columns(2)
             spec = c3.text_input("Specialty", placeholder="Neurology")
-            dept_list = [d["name"] for d in get_departments()] or ["General", "Cardiology", "ICU", "Emergency"]
+            dept_list = _department_options()
             dept = c4.selectbox("Department", dept_list)
             timing = st.text_input("Duty Timing / Shift", value="09:00 AM - 05:00 PM")
 
@@ -1033,19 +1331,19 @@ elif selected_nav == "🩺 Doctors":
         st.markdown('</div>', unsafe_allow_html=True)
 
     st.dataframe(pd.DataFrame(get_doctors()), use_container_width=True, hide_index=True)
-    deps = [d["name"] for d in get_departments()]
+    deps = _department_options()
     if len(deps) >= 2:
         g = build_department_graph(deps)
         st.info("**BFS Department Reachability Traversal:** " + " → ".join(bfs_order(g, deps[0])))
 
     st.markdown('<div class="saas-card" style="margin-top:14px;"><b>VLSI Kernighan-Lin (KL) Department Wing Partitioning</b>', unsafe_allow_html=True)
-    kl_nodes = deps if len(deps) >= 4 else ["Emergency", "ICU", "Cardiology", "Radiology", "Maternity", "Pediatrics"]
+    kl_nodes = deps[:6] if len(deps) >= 4 else CORE_DEPARTMENTS
     kl_edges = [
         ("Emergency", "ICU", 10),
         ("Emergency", "Radiology", 8),
         ("Cardiology", "ICU", 7),
-        ("Maternity", "Pediatrics", 9),
-        ("General", "Cardiology", 4),
+        ("General Medicine", "Pharmacy & OPD", 6),
+        ("General Medicine", "Cardiology", 4),
     ]
     valid_edges = [(u, v, w) for u, v, w in kl_edges if u in kl_nodes and v in kl_nodes]
     if not valid_edges:
@@ -1078,7 +1376,7 @@ elif selected_nav == "📅 Appointments":
             c1, c2, c3 = st.columns(3)
             ps = c1.selectbox("Patient", list(pmap))
             ds = c2.selectbox("Doctor & Timing", list(dmap))
-            tm = c3.text_input("Date & Time", "2026-12-05 11:00:00")
+            tm = c3.text_input("Date & Time", value=datetime.now().strftime("%Y-%m-%d 11:00:00"))
             rs = st.text_input("Purpose", "Consultation")
             if st.form_submit_button("Schedule Appointment"):
                 try:
@@ -1124,7 +1422,7 @@ elif selected_nav == "⚙️ Settings":
             with st.form("add_staff_form", border=False):
                 c1, c2 = st.columns(2)
                 new_u = c1.text_input("Login Username", placeholder="rec_sara")
-                new_p = c2.text_input("Password", type="password", placeholder="pass123")
+                new_p = c2.text_input("Password", type="password", placeholder="Enter password")
                 c3, c4 = st.columns(2)
                 full_n = c3.text_input("Staff Full Name", placeholder="Sara Ahmed")
                 staff_role = c4.selectbox("Access Role", ["Receptionist", "Doctor", "Admin"])
@@ -1165,3 +1463,4 @@ elif selected_nav == "⚙️ Settings":
     else:
         st.info("Only Admin can add or delete Receptionist / Doctor accounts.")
         st.json(st.session_state.user)
+        
