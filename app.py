@@ -1,6 +1,7 @@
 from datetime import datetime
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).parent))
 
 import streamlit as st
@@ -16,7 +17,7 @@ from database.db import (
     add_department, get_departments, add_bill, get_bills,
     get_pharmacy_stock, add_medicine, restock_medicine, dispense_medicine, get_counts,
     add_lab_report, update_lab_report, get_lab_reports,
-    add_doctor_review, get_doctor_reviews
+    add_doctor_review, get_doctor_reviews,
 )
 from algorithms.emergency_heap import priority_order
 from algorithms.merge_sort import merge_sort
@@ -39,7 +40,7 @@ st.set_page_config(
     page_title="Smart Hospital Management System",
     page_icon="🏥",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="collapsed",
 )
 init_db(auto_seed=True)
 
@@ -211,7 +212,7 @@ if st.session_state.user is None and "auth_user" in st.query_params:
         "username": saved_u,
         "name": saved_u.capitalize(),
         "role": saved_r,
-        "allowed_pages": ROLE_PAGES.get(saved_r, ROLE_PAGES["Admin"])
+        "allowed_pages": ROLE_PAGES.get(saved_r, ROLE_PAGES["Admin"]),
     }
 
 
@@ -305,7 +306,7 @@ if st.session_state.user is None:
                         "username": "admin",
                         "name": "Admin",
                         "role": "Admin",
-                        "allowed_pages": ROLE_PAGES["Admin"]
+                        "allowed_pages": ROLE_PAGES["Admin"],
                     }
                     st.session_state["active_page"] = ROLE_PAGES["Admin"][0]
                     st.query_params["auth_user"] = "admin"
@@ -398,7 +399,7 @@ if selected_nav == "📊 Dashboard":
         q = st.text_input(
             "Search",
             placeholder="🔍 Search patient or doctor by ID, name, or department...",
-            label_visibility="collapsed"
+            label_visibility="collapsed",
         )
         if q and q.strip():
             term = q.strip().lower()
@@ -522,16 +523,16 @@ if selected_nav == "📊 Dashboard":
             ward_df = pd.DataFrame({
                 "Ward": ["General Medicine", "General Medicine", "ICU", "ICU", "Emergency", "Emergency", "Cardiology", "Cardiology"],
                 "Status": ["Occupied", "Available"] * 4,
-                "Beds": [0, 0] * 4
+                "Beds": [0, 0] * 4,
             })
         fig_bar = px.bar(
             ward_df, x="Ward", y="Beds", color="Status", barmode="group",
-            color_discrete_map={"Occupied": "#1d63dc", "Available": "#2bb673"}
+            color_discrete_map={"Occupied": "#1d63dc", "Available": "#2bb673"},
         )
         fig_bar.update_layout(
             height=245, margin=dict(l=10, r=10, t=10, b=10),
             paper_bgcolor="white", plot_bgcolor="white",
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, title="")
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, title=""),
         )
         st.plotly_chart(fig_bar, use_container_width=True)
         st.markdown('</div>', unsafe_allow_html=True)
@@ -567,7 +568,7 @@ if selected_nav == "📊 Dashboard":
                 marker=dict(size=32, color=[n[3] for n in shown_nodes], line=dict(color="white", width=2)),
                 text=[n[2] for n in shown_nodes],
                 textfont=dict(color="white", size=12, family="Arial Black"),
-                hoverinfo="skip"
+                hoverinfo="skip",
             ))
         else:
             fig_heap.add_annotation(text="No emergency records in heap", x=0.5, y=0.5, showarrow=False, font_color="#64748b")
@@ -585,7 +586,7 @@ if selected_nav == "📊 Dashboard":
         fig_donut = go.Figure(data=[go.Pie(
             values=[util_pct, max(100 - util_pct, 0)], hole=0.72,
             marker_colors=["#2bb673", "#e2e8f0"],
-            textinfo="none", hoverinfo="skip"
+            textinfo="none", hoverinfo="skip",
         )])
         fig_donut.add_annotation(text=f"<b>{util_pct}%</b>", x=0.5, y=0.5, font_size=24, showarrow=False, font_color="#0f172a")
         fig_donut.update_layout(height=210, margin=dict(l=10, r=10, t=10, b=5), showlegend=False, paper_bgcolor="white")
@@ -691,7 +692,7 @@ elif selected_nav == "🚨 Emergency":
             st.markdown(
                 f"<div style='padding:4px 0; font-size:0.9rem; color:{c_hex}; font-weight:{weight};'>"
                 f"{idx}. {rec['patient_id']} – {sev} ({rec['priority']})</div>",
-                unsafe_allow_html=True
+                unsafe_allow_html=True,
             )
         st.markdown('</div></div>', unsafe_allow_html=True)
 
@@ -727,8 +728,10 @@ elif selected_nav == "🚨 Emergency":
             for c in range(12):
                 if corridor_grid[r][c] == 1:
                     y_bottom = 7 - r
-                    fig_maze.add_shape(type="rect", x0=c, y0=y_bottom, x1=c+1, y1=y_bottom+1,
-                                       fillcolor="#cbd5e1", line=dict(color="#94a3b8", width=1))
+                    fig_maze.add_shape(
+                        type="rect", x0=c, y0=y_bottom, x1=c + 1, y1=y_bottom + 1,
+                        fillcolor="#cbd5e1", line=dict(color="#94a3b8", width=1),
+                    )
 
         path_x = [c + 0.5 for (_, c) in maze_res["path"]]
         path_y = [7 - r + 0.5 for (r, _) in maze_res["path"]]
@@ -738,7 +741,7 @@ elif selected_nav == "🚨 Emergency":
             mode="lines+markers",
             line=dict(color="#dc2626", width=4),
             marker=dict(size=6, color="#dc2626"),
-            name="Lee's Optimal Route"
+            name="Lee's Optimal Route",
         ))
 
         dept_nodes = [
@@ -756,7 +759,7 @@ elif selected_nav == "🚨 Emergency":
                 textposition="middle center",
                 textfont=dict(color="white", size=10),
                 showlegend=False,
-                hoverinfo="skip"
+                hoverinfo="skip",
             ))
 
         fig_maze.update_xaxes(range=[0, 12], visible=False)
@@ -764,7 +767,7 @@ elif selected_nav == "🚨 Emergency":
         fig_maze.update_layout(
             height=315, margin=dict(l=6, r=6, t=6, b=6),
             paper_bgcolor="#f8fafc", plot_bgcolor="#f8fafc",
-            legend=dict(orientation="h", yanchor="top", y=-0.02, xanchor="center", x=0.5)
+            legend=dict(orientation="h", yanchor="top", y=-0.02, xanchor="center", x=0.5),
         )
         st.plotly_chart(fig_maze, use_container_width=True)
         st.markdown('</div>', unsafe_allow_html=True)
@@ -802,12 +805,12 @@ elif selected_nav == "🛏️ Beds":
 
     wards_cfg = {
         "Emergency": (10, 8), "ICU": (10, 8), "Radiology": (9, 7),
-        "Cardiology": (9, 7), "General Medicine": (10, 8), "Pharmacy & OPD": (8, 6)
+        "Cardiology": (9, 7), "General Medicine": (10, 8), "Pharmacy & OPD": (8, 6),
     }
     flows_cfg = {
         ("Emergency", "ICU"): 9.5, ("Emergency", "Radiology"): 8.0,
         ("Emergency", "General Medicine"): 7.5, ("ICU", "Radiology"): 7.0,
-        ("Cardiology", "ICU"): 7.0, ("Pharmacy & OPD", "Emergency"): 6.0
+        ("Cardiology", "ICU"): 7.0, ("Pharmacy & OPD", "Emergency"): 6.0,
     }
     sa_res = optimize_ward_floorplan(wards_cfg, flows_cfg, iterations=1200, seed=st.session_state.sa_seed)
 
@@ -889,7 +892,7 @@ elif selected_nav == "🛏️ Beds":
             with st.form("live_release_bed", border=False):
                 rel_choice = st.selectbox(
                     "Occupied Bed / Room",
-                    [f"{b['bed_id']} ({b['patient_id']} — {b.get('patient_name', '')})" for b in occ_rooms]
+                    [f"{b['bed_id']} ({b['patient_id']} — {b.get('patient_name', '')})" for b in occ_rooms],
                 )
                 if st.form_submit_button("Release Bed / Room", use_container_width=True):
                     release_bed(rel_choice.split(" (")[0])
@@ -926,7 +929,7 @@ elif selected_nav == "🧪 Lab Reports":
                     sel_d = st.selectbox("Referring Doctor (Optional)", ["None"] + list(dmap.keys()))
                     test_name = st.selectbox(
                         "Lab Test",
-                        ["CBC (Complete Blood Count)", "ECG & Cardiac Enzymes", "Chest X-Ray", "Blood Glucose / HbA1c", "Liver / Kidney Panel", "Other Lab Test"]
+                        ["CBC (Complete Blood Count)", "ECG & Cardiac Enzymes", "Chest X-Ray", "Blood Glucose / HbA1c", "Liver / Kidney Panel", "Other Lab Test"],
                     )
                     custom_test = st.text_input("Custom Test Name (if Other)", placeholder="e.g. CT Scan / Ultrasound / CRP")
                     cond_note = st.text_input("Patient Condition / Reason", placeholder="e.g. Fever for 3 days, chest discomfort")
@@ -1015,7 +1018,7 @@ elif selected_nav == "🧪 Lab Reports":
                     data=rep_txt,
                     file_name=f"Lab_Report_{dl_r['report_id']}_{dl_r['patient_id']}.txt",
                     mime="text/plain",
-                    use_container_width=True
+                    use_container_width=True,
                 )
             else:
                 st.info("No matching lab or radiology reports found.")
@@ -1136,7 +1139,7 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
                                 "service": srv_label,
                                 "amount": int(amt_val),
                                 "time": now_time,
-                                "date": now_date
+                                "date": now_date,
                             }
                             st.rerun()
                     except Exception as ex:
@@ -1182,7 +1185,7 @@ elif selected_nav in ("💳 Billing", "💊 Pharmacy"):
                     data=slip_txt,
                     file_name=f"Slip_{s['bill_id'].replace('#','')}.txt",
                     mime="text/plain",
-                    use_container_width=True
+                    use_container_width=True,
                 )
 
             st.markdown('<div class="saas-card"><b>Recent Transactions</b><div style="margin-top:8px;">', unsafe_allow_html=True)
@@ -1356,7 +1359,7 @@ elif selected_nav == "🩺 Doctors":
     k2.metric(
         "KL Optimized Cut-Size",
         kl_res["optimized_cut_size"],
-        f"-{kl_res['initial_cut_size'] - kl_res['optimized_cut_size']} transfers reduced"
+        f"-{kl_res['initial_cut_size'] - kl_res['optimized_cut_size']} transfers reduced",
     )
     k3.metric("Balanced Wing Ratio", f"{len(kl_res['cluster_a'])} : {len(kl_res['cluster_b'])}")
 
@@ -1399,12 +1402,16 @@ elif selected_nav == "📈 Reports":
 
         g1, g2 = st.columns(2)
         with g1:
-            fig_s = px.line(bench_df, x="Dataset Size (N)", y=["Hash Lookup O(1) [ms]", "Linear Search O(n) [ms]"],
-                            markers=True, title="Search Latency: Hash O(1) vs Linear O(n)")
+            fig_s = px.line(
+                bench_df, x="Dataset Size (N)", y=["Hash Lookup O(1) [ms]", "Linear Search O(n) [ms]"],
+                markers=True, title="Search Latency: Hash O(1) vs Linear O(n)",
+            )
             st.plotly_chart(fig_s, use_container_width=True)
         with g2:
-            fig_h = px.line(bench_df, x="Dataset Size (N)", y=["Max-Heap Queue [ms]", "Merge Sort O(n log n) [ms]"],
-                            markers=True, title="O(n log n) Scaling: Binary Max-Heap vs Merge Sort")
+            fig_h = px.line(
+                bench_df, x="Dataset Size (N)", y=["Max-Heap Queue [ms]", "Merge Sort O(n log n) [ms]"],
+                markers=True, title="O(n log n) Scaling: Binary Max-Heap vs Merge Sort",
+            )
             st.plotly_chart(fig_h, use_container_width=True)
     st.markdown('</div>', unsafe_allow_html=True)
 
@@ -1463,4 +1470,3 @@ elif selected_nav == "⚙️ Settings":
     else:
         st.info("Only Admin can add or delete Receptionist / Doctor accounts.")
         st.json(st.session_state.user)
-        
