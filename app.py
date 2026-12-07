@@ -602,48 +602,44 @@ if selected_nav == "📊 Dashboard":
 
     b_left, b_right = st.columns([2.2, 1.3])
     with b_left:
-        recent_emerg = get_emergencies()
-        recent_bills = get_bills()
-        act_items = []
-        if recent_emerg:
-            top_e = recent_emerg[-1]
-            pid_s = html.escape(str(top_e.get("patient_id", "")))
-            sev_s = html.escape(str(top_e.get("severity", "High")))
-            tm_s = html.escape(str(top_e.get("created_at", "Just now")))
-            act_items.append((f"🔴 Emergency case logged for Patient {pid_s} ({sev_s})", tm_s))
-        occ_beds_list = [b for b in beds_all if b.get("status") == "Occupied"]
-        if occ_beds_list:
-            b0 = occ_beds_list[0]
-            bid_s = html.escape(str(b0.get("bed_id", "")))
-            bpid_s = html.escape(str(b0.get("patient_id", "")))
-            act_items.append((f"🟢 Bed {bid_s} occupied by {bpid_s}", "Active"))
-        if recent_bills:
-            b_last = recent_bills[0]
-            bill_s = html.escape(str(b_last.get("bill_id", "")))
-            amt_s = f"{int(float(b_last.get('amount', 0))):,}"
-            btm_s = html.escape(str(b_last.get("created_time", "")))
-            act_items.append((f"💳 Bill {bill_s} generated ({amt_s} PKR)", btm_s))
-        if not act_items:
-            act_items.append(("ℹ️ System initialized with live database records", html.escape(now_label)))
+        with st.container(border=True):
+            st.markdown("**Recent Activities**")
+            recent_emerg = get_emergencies()
+            recent_bills = get_bills()
+            act_items = []
+            if recent_emerg:
+                top_e = recent_emerg[-1]
+                act_items.append((
+                    f"🔴 Emergency case logged for Patient {top_e.get('patient_id', '')} ({top_e.get('severity', 'High')})",
+                    str(top_e.get("created_at", "Just now")),
+                ))
+            occ_beds_list = [b for b in beds_all if b.get("status") == "Occupied"]
+            if occ_beds_list:
+                b0 = occ_beds_list[0]
+                act_items.append((
+                    f"🟢 Bed {b0.get('bed_id', '')} occupied by {b0.get('patient_id', '')}",
+                    "Active",
+                ))
+            if recent_bills:
+                b_last = recent_bills[0]
+                act_items.append((
+                    f"💳 Bill {b_last.get('bill_id', '')} generated ({int(float(b_last.get('amount', 0))):,} PKR)",
+                    str(b_last.get("created_time", "")),
+                ))
+            if not act_items:
+                act_items.append(("ℹ️ System initialized with live database records", now_label))
 
-        shown_items = act_items[:3]
-        html_rows = ""
-        for idx, (txt, tm) in enumerate(shown_items):
-            border_css = "border-bottom:1px solid #f1f5f9; padding-bottom:6px;" if idx < len(shown_items) - 1 else ""
-            top_css = "margin-top:10px;" if idx == 0 else "margin-top:8px;"
-            html_rows += f"""
-            <div style="{top_css} display:flex; justify-content:space-between; gap:8px; {border_css}">
-                <span>{txt}</span>
-                <span style="color:#64748b; font-size:0.82rem; white-space:nowrap;">{tm}</span>
-            </div>
-            """
+            shown_items = act_items[:3]
+            for idx, (txt, tm) in enumerate(shown_items):
+                row_l, row_r = st.columns([3.4, 1.1])
+                row_l.markdown(txt)
+                row_r.markdown(
+                    f"<div style='text-align:right; color:#64748b; font-size:0.82rem; white-space:nowrap;'>{html.escape(tm)}</div>",
+                    unsafe_allow_html=True,
+                )
+                if idx < len(shown_items) - 1:
+                    st.divider()
 
-        st.markdown(f"""
-        <div class="saas-card">
-            <b style="font-size:1rem; color:#0f172a;">Recent Activities</b>
-            {html_rows}
-        </div>
-        """, unsafe_allow_html=True)
     with b_right:
         st.markdown("""
         <div class="saas-card" style="background: linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 100%); display:flex; align-items:center; gap:14px; min-height:132px;">
